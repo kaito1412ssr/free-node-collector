@@ -96,7 +96,7 @@ export function parseNode(raw) {
       outbound.password = credential;
       if (obfs) outbound.obfs = { type: obfs, password };
     } else {
-      if (!uuid.test(credential) || !['', 'none', 'tls', 'reality'].includes(security) ||
+      if (!uuid.test(credential) || !['tls', 'reality'].includes(security) ||
           !['', 'none'].includes(query.get('encryption') || '') || query.has('ech')) return null;
       outbound.uuid = credential;
       const flow = query.get('flow') || '';

@@ -29,8 +29,8 @@ test('text and Base64 feeds retain the first connection configuration for each e
 });
 
 test('cleanFeeds deduplicates by scheme, host and port regardless of credentials and parameters', () => {
-  const first = `vless://${fixtureID}@8.8.8.8:443/first?type=ws&path=%2Ffirst#First`;
-  const variant = 'vless://22222222-2222-4222-8222-222222222222@8.8.8.8/second?type=grpc&serviceName=second#Variant';
+  const first = `vless://${fixtureID}@8.8.8.8:443/first?security=tls&type=ws&path=%2Ffirst#First`;
+  const variant = 'vless://22222222-2222-4222-8222-222222222222@8.8.8.8/second?security=tls&type=grpc&serviceName=second#Variant';
   const otherScheme = 'hy2://fixture@8.8.8.8:443';
   const otherPort = first.replace(':443/', ':8443/');
 
@@ -41,13 +41,22 @@ test('cleanFeeds deduplicates by scheme, host and port regardless of credentials
 });
 
 test('cleanFeeds limits each IPv4 /24 to the first two distinct candidates across feeds', () => {
-  const first = `vless://${fixtureID}@8.8.8.1:443`;
+  const first = `vless://${fixtureID}@8.8.8.1:443?security=tls`;
   const second = 'hy2://fixture@8.8.8.2:443';
-  const third = `vless://${fixtureID}@8.8.8.3:8443`;
-  const adjacent = `vless://${fixtureID}@8.8.9.1:443`;
+  const third = `vless://${fixtureID}@8.8.8.3:8443?security=tls`;
+  const adjacent = `vless://${fixtureID}@8.8.9.1:443?security=tls`;
 
   const nodes = cleanFeeds([first, [second, third, adjacent].join('\n')]);
   assert.deepEqual(nodes.map(node => node.raw), [first, second, adjacent]);
+});
+
+test('VLESS without TLS or REALITY is rejected', () => {
+  const base = `vless://${fixtureID}@edge.example.test:443`;
+  assert.equal(parseNode(base), null);
+  assert.equal(parseNode(`${base}?security=`), null);
+  assert.equal(parseNode(`${base}?security=none`), null);
+  assert.ok(parseNode(`${base}?security=tls`));
+  assert.ok(parseNode(reality));
 });
 
 test('raw spaces and tabs are normalized in remarks while the connection URI stays strict', () => {
