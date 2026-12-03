@@ -129,6 +129,7 @@ export function parseNode(raw) {
 
 export function cleanFeeds(feeds, limit = 200) {
   const candidates = new Map();
+  const subnetCounts = new Map();
   for (const text of feeds) {
     let body = text.trim();
     const encoded = body.replace(/\s/g, '').replaceAll('-', '+').replaceAll('_', '/');
@@ -140,7 +141,18 @@ export function cleanFeeds(feeds, limit = 200) {
     }
     for (const raw of body.split(/\r?\n/)) {
       const node = parseNode(raw.trim());
-      if (node && !candidates.has(node.key)) candidates.set(node.key, node);
+      if (!node) continue;
+      const endpoint = JSON.stringify([node.outbound.type, node.host, node.outbound.server_port]);
+      if (candidates.has(endpoint)) continue;
+
+      if (isIP(node.host) === 4) {
+        const subnet = node.host.slice(0, node.host.lastIndexOf('.'));
+        const count = subnetCounts.get(subnet) ?? 0;
+        if (count >= 2) continue;
+        subnetCounts.set(subnet, count + 1);
+      }
+
+      candidates.set(endpoint, node);
       if (candidates.size === limit) return [...candidates.values()];
     }
   }

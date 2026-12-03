@@ -9,23 +9,45 @@ const publicKey = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 const reality = `vless://${fixtureID}@edge.example.test:443?security=reality&pbk=${publicKey}&sid=a1&spx=%2Fkeep&type=grpc&serviceName=relay&flow=xtls-rprx-vision&fp=firefox&sni=origin.example.test#合成甲`;
 const hy2 = 'hy2://fixture%3Apass%2Bword@quic.example.test:8443/?insecure=1&sni=origin.example.test&obfs=salamander&obfs-password=fixture%2Bonly#合成乙';
 
-test('text and Base64 feeds retain their original authentication and distinct connection options', () => {
+test('text and Base64 feeds retain the first connection configuration for each endpoint', () => {
   const duplicatesAndInvalid = [
     reality.replace('#合成甲', '#Duplicate'),
     hy2.replace('hy2:', 'hysteria2:'),
     reality.replace('sid=a1', 'sid=a3'),
     reality.replace('edge.example.test', '127.1'),
     reality.replace('edge.example.test', '[::ffff:7f00:1]'),
-    reality.replace('sid=a1', 'sid=not-a-short-id'),
-    'vless://bad@edge.example.test:443',
+    reality.replace('edge.example.test', 'invalid-sid.example.test').replace('sid=a1', 'sid=not-a-short-id'),
+    'vless://bad@invalid-uuid.example.test:443',
     'ss://unsupported.example.test:443',
     '203.0.113.10:443',
     'https://source.example.test/other.txt'
   ];
   const data = [reality, hy2].join('\r\n');
   const candidates = cleanFeeds([Buffer.from(data).toString('base64url'), duplicatesAndInvalid.join('\n')]);
-  assert.deepEqual(candidates.map(node => node.raw), [reality, hy2, duplicatesAndInvalid[2]]);
+  assert.deepEqual(candidates.map(node => node.raw), [reality, hy2]);
   assert.deepEqual(cleanFeeds([data], 1).map(node => node.raw), [reality]);
+});
+
+test('cleanFeeds deduplicates by scheme, host and port regardless of credentials and parameters', () => {
+  const first = `vless://${fixtureID}@8.8.8.8:443/first?type=ws&path=%2Ffirst#First`;
+  const variant = 'vless://22222222-2222-4222-8222-222222222222@8.8.8.8/second?type=grpc&serviceName=second#Variant';
+  const otherScheme = 'hy2://fixture@8.8.8.8:443';
+  const otherPort = first.replace(':443/', ':8443/');
+
+  assert.ok(parseNode(variant));
+  assert.deepEqual(cleanFeeds([first, variant]).map(node => node.raw), [first]);
+  assert.deepEqual(cleanFeeds([first, variant, otherScheme]).map(node => node.raw), [first, otherScheme]);
+  assert.deepEqual(cleanFeeds([first, variant, otherPort]).map(node => node.raw), [first, otherPort]);
+});
+
+test('cleanFeeds limits each IPv4 /24 to the first two distinct candidates across feeds', () => {
+  const first = `vless://${fixtureID}@8.8.8.1:443`;
+  const second = 'hy2://fixture@8.8.8.2:443';
+  const third = `vless://${fixtureID}@8.8.8.3:8443`;
+  const adjacent = `vless://${fixtureID}@8.8.9.1:443`;
+
+  const nodes = cleanFeeds([first, [second, third, adjacent].join('\n')]);
+  assert.deepEqual(nodes.map(node => node.raw), [first, second, adjacent]);
 });
 
 test('raw spaces and tabs are normalized in remarks while the connection URI stays strict', () => {
@@ -86,7 +108,7 @@ test('publication includes live nodes with or without a country and neither form
   const endpoint = 'https://check.example.test/generate_204';
   const labelled = reality.replace('#合成甲', '# 🇭🇰 |HK| Public\tRelay ');
   const unlabelled = hy2.replace('#合成乙', '# Public\tQUIC ');
-  const down = reality.replace('sid=a1', 'sid=a3');
+  const down = reality.replace('edge.example.test', 'down.example.test');
   const observed = [];
   const alive = await collect({
     sources,
@@ -98,7 +120,7 @@ test('publication includes live nodes with or without a country and neither form
     async probe(node, url) {
       assert.equal(url.href, endpoint);
       observed.push(node.outbound.type);
-      if (node.outbound.tls.reality?.short_id === 'a3') return { alive: false };
+      if (node.host === 'down.example.test') return { alive: false };
       return { alive: true, country: node.outbound.type === 'vless' ? 'JP' : null };
     }
   });
